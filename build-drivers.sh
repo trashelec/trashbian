@@ -28,7 +28,8 @@ make -C "$K" $KM -j"$(nproc)" M=scripts/mod
 [ ! -f "$K/include/generated/.armbian-build.tar.gz" ] || tar -xzf "$K/include/generated/.armbian-build.tar.gz" -C "$K"
 
 src() { # NAME COMMIT
-	git clone -q "https://github.com/trashelec/$1" "$W/$1"; git -C "$W/$1" checkout -q "$2"; }
+	git clone -q "https://github.com/trashelec/$1" "$W/$1"; git -C "$W/$1" checkout -q "$2"
+	for p in "$TOP/patches/$1"/*.patch; do [ ! -e "$p" ] || git -C "$W/$1" apply -v "$p"; done; }
 P=
 ko() { # DRIVER FILE [NAME]
 	local d="$W/pkg-$1/lib/modules/$KREL/extra"; mkdir -p "$d"

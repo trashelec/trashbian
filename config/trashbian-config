@@ -225,12 +225,8 @@ Go ahead?" || die "cancelled, nothing changed"
 		for f in $debs; do echo "   $f"; fetch "$f"; done
 		firmware "$add"
 		set --; for f in $debs; do set -- "$@" "$CACHE/$f"; done
-		if [ -n "$migrate" ]; then
-			# programs that depend on the old package are satisfied by the new
-			# ones (Provides), which come right below
-			say "replacing $OLD"
-			dpkg --remove --force-depends $OLD
-		fi
+		# the old all-in-one package goes out in the same apt run (Conflicts);
+		# programs that depend on it are satisfied by the new ones (Provides)
 		say "installing"
 		DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends "$@" ||
 			{ apt-get -q update; DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends "$@"; } ||

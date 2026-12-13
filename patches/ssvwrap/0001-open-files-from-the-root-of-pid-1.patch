@@ -1,0 +1,67 @@
+diff --git a/src/firmware.c b/src/firmware.c
+index c64a7ce..1be9089 100644
+--- a/src/firmware.c
++++ b/src/firmware.c
+@@ -20,6 +20,10 @@
+ #include <linux/fs.h>
+ #include <linux/err.h>
+ #include <linux/firmware.h>
++#include <linux/fs_struct.h>
++#include <linux/pid.h>
++#include <linux/pid_namespace.h>
++#include <linux/sched/task.h>
+ #include <linux/shmem_fs.h>
+ #include <linux/slab.h>
+ #include <linux/vmalloc.h>
+@@ -121,9 +125,50 @@ void ssvwrap_fw_libera(void)
+ }
+ #endif /* SSVWRAP_EMBUTIR */
+ 
+-struct file *ssvwrap_filp_open(const char *nome, int flags, umode_t modo)
++/*
++ * The driver starts from a workqueue. On recent kernels (seen on 7.3) kernel
++ * threads have an empty root of their own, so filp_open() finds nothing there:
++ * open the file from the root of PID 1, as the firmware loader does.
++ */
++static struct file *abre_na_raiz_do_init(const char *nome, int flags, umode_t modo)
++{
++	struct file *f = ERR_PTR(-ENOENT);
++	struct path raiz = { };
++	struct task_struct *t;
++
++	rcu_read_lock();
++	t = pid_task(find_pid_ns(1, &init_pid_ns), PIDTYPE_PID);
++	if (t)
++		get_task_struct(t);
++	rcu_read_unlock();
++	if (!t)
++		return f;
++	task_lock(t);
++	if (t->fs)
++		get_fs_root(t->fs, &raiz);
++	task_unlock(t);
++	put_task_struct(t);
++	if (raiz.mnt) {
++		while (*nome == '/')
++			nome++;
++		f = file_open_root(&raiz, nome, flags, modo);
++		path_put(&raiz);
++	}
++	return f;
++}
++
++static struct file *abre(const char *nome, int flags, umode_t modo)
+ {
+ 	struct file *f = filp_open(nome, flags, modo);
++
++	if (PTR_ERR_OR_ZERO(f) == -ENOENT && (current->flags & PF_KTHREAD))
++		f = abre_na_raiz_do_init(nome, flags, modo);
++	return f;
++}
++
++struct file *ssvwrap_filp_open(const char *nome, int flags, umode_t modo)
++{
++	struct file *f = abre(nome, flags, modo);
+ 	struct blob *e;
+ 	const u8 *d;
+ 	loff_t pos = 0;
