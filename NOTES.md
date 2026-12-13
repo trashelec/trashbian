@@ -15,5 +15,5 @@ sudo sh trashbian-config
 ```
 
 Tested on one S905W and one RK322x box that were already running this kernel:
-Wi-Fi, video decoder and GPU. **The S805 packages are only built, and none of
-the three SD images has been booted yet.** See the README.
+Wi-Fi, video decoder and GPU. The RK322x SD image boots. **The S805 packages are
+only built, and the S805 and S905W images have not been booted yet.** See the README.

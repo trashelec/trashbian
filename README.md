@@ -21,7 +21,7 @@ boards inside: expect to adapt the device tree if yours differs.
 |---|---|---|---|
 | `trashbian-config` on an installed system | yes | yes | no |
 | Wi-Fi, video decoder, GPU from these packages | yes | yes | no, only built |
-| SD image of this release booted | no | no | no |
+| SD image of this release booted | no | yes | no |
 
 One unit of each. The kernel has the same configuration as the one those two
 boxes were already running.
