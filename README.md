@@ -19,11 +19,23 @@ boards inside: expect to adapt the device tree if yours differs.
 
 | | S905W | RK322x | S805 |
 |---|---|---|---|
-| SD image boots | not yet | yes | not yet |
-| `install-to-internal` from that image, boot without the card | not yet | yes | not yet |
-| `trashbian-config`: Wi-Fi, video, GPU | yes | yes | not yet, only built |
+| Image boots | not yet | yes, SD | yes (`s805-amlnfw`), from a USB stick with a hand-made `recovery.img` |
+| `install-to-internal` from that image, boot without the card | not yet | yes | yes (`s805-amlnfw`) |
+| `trashbian-config`: Wi-Fi, video, GPU | yes | yes | yes |
+| Bluetooth dongle (bt) | driver only | yes | up/down and inquiry, no pairing |
+| HDMI audio | - | - | sound card present, not listened to |
 
-One unit of each, with the files of 7.3.8-1.
+One unit of each. The RK322x and S905W were tested with the files of 7.3.8-1,
+the S805 with builds made just before 7.3.8-2. The `s805` image was not booted.
+
+Known problems on the S805:
+
+- `reboot` sometimes does not come back (4 times in 38 here). Cutting the power brings it back; the NAND
+  was intact every time. Cause unknown.
+- Writing to an SD card was never confirmed on our unit: one card is worn out and
+  the other one, good on the RK322x, gives CRC errors at any clock with two
+  different drivers.
+- The 0a12:0001 rev 19.15 dongle may need a power cut after `bt` is installed.
 
 ## The two S805 images
 
@@ -34,8 +46,8 @@ One unit of each, with the files of 7.3.8-1.
 
 The kernel is the same and carries both modules; `/etc/trashbian/nand-driver`
 says which one `install-to-internal` puts in the boot image. The second one is
-**experimental**: it has written to the NAND on 7.2.7, but it was never the root
-of an installed system. Discard (TRIM) is off in it.
+**experimental**: it is the root of one installed box since 2026-12-13, and went
+through several power cuts there. Discard (TRIM) is off in it.
 
 ## Use
 
