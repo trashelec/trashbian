@@ -30,10 +30,12 @@ PACK=$KIT/pack-bootimg.py
 INIT=$KIT/init
 # amlnf (port) or amlnfw (amlnf-wrapper: vendor source behind a compat layer)
 MOD=$(cat /etc/trashbian/nand-driver 2>/dev/null || echo amlnf)
+# lazy_itable_init=0: the inode tables are zeroed here. Left to the kernel, that
+# background write keeps this slow NAND busy for minutes after the first boot.
 case $MOD in
-	amlnf) OPTS="readonly=0 allow_markbad=0 allow_meta=0 parts=all"; LOADOPTS="$OPTS use_cache=0"; MKFS= ;;
+	amlnf) OPTS="readonly=0 allow_markbad=0 allow_meta=0 parts=all"; LOADOPTS="$OPTS use_cache=0"; MKFS="-E lazy_itable_init=0" ;;
 	# discard was never tested through the wrapper
-	amlnfw) OPTS="ro=0"; LOADOPTS=$OPTS; MKFS="-E nodiscard" ;;
+	amlnfw) OPTS="ro=0"; LOADOPTS=$OPTS; MKFS="-E nodiscard,lazy_itable_init=0" ;;
 	*) echo "Stopping: unknown NAND driver '$MOD' in /etc/trashbian/nand-driver"; exit 1 ;;
 esac
 KVER=$(uname -r)

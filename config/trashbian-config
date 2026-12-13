@@ -228,6 +228,8 @@ Go ahead?" || die "cancelled, nothing changed"
 		# the old all-in-one package goes out in the same apt run (Conflicts);
 		# programs that depend on it are satisfied by the new ones (Provides)
 		say "installing"
+		# a power cut in the middle of an earlier run leaves dpkg half done
+		[ -z "$(dpkg --audit)" ] || dpkg --configure -a || die "dpkg is in an interrupted state"
 		DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends "$@" ||
 			{ apt-get -q update; DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends "$@"; } ||
 			die "installation failed; the packages are in $CACHE"
