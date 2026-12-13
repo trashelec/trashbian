@@ -28,7 +28,14 @@ set -eu
 KIT=/usr/local/lib/mxq-nand
 PACK=$KIT/pack-bootimg.py
 INIT=$KIT/init
-MOD=amlnf
+# amlnf (port) or amlnfw (amlnf-wrapper: vendor source behind a compat layer)
+MOD=$(cat /etc/trashbian/nand-driver 2>/dev/null || echo amlnf)
+case $MOD in
+	amlnf) OPTS="readonly=0 allow_markbad=0 allow_meta=0 parts=all"; LOADOPTS="$OPTS use_cache=0"; MKFS= ;;
+	# discard was never tested through the wrapper
+	amlnfw) OPTS="ro=0"; LOADOPTS=$OPTS; MKFS="-E nodiscard" ;;
+	*) echo "Stopping: unknown NAND driver '$MOD' in /etc/trashbian/nand-driver"; exit 1 ;;
+esac
 KVER=$(uname -r)
 KO=/lib/modules/$KVER/extra/$MOD.ko
 DTB=/boot/dtb/meson8b-mxq-nand.dtb
@@ -83,16 +90,17 @@ KLIB=$(ls /usr/lib/klibc-*.so /lib/klibc-*.so 2>/dev/null | head -1)
 # on usrmerged Debian, /lib on older ones; put it in both
 cp "$KLIB" "$WORK/ird/usr/lib/"
 cp "$KLIB" "$WORK/ird/lib/"
-install -m 0755 "$INIT" "$WORK/ird/init"
+sed "s|^insmod /amlnf.ko .*|insmod /$MOD.ko $OPTS \|\||; s|(amlnf)|($MOD)|; s|amlnf.ko failed|$MOD.ko failed|" "$INIT" > "$WORK/ird/init"
+chmod 755 "$WORK/ird/init"
 cp "$KO" "$WORK/ird/$MOD.ko"
-grep -q "insmod /$MOD.ko" "$WORK/ird/init" || die "initrd init has no insmod /$MOD.ko"
+grep -q "^insmod /$MOD.ko $OPTS ||\$" "$WORK/ird/init" || die "initrd init has no insmod /$MOD.ko"
 (cd "$WORK/ird" && find . | cpio -o -H newc --quiet | gzip -9) > "$WORK/initrd.img"
 
 echo "== 2. boot.img"
 python3 "$PACK" "$UIMAGE" "$WORK/initrd.img" "$DTB" "$IMG" "armbian-$KVER"
 SIZE=$(stat -c %s "$IMG")
 [ "$SIZE" -le "$MAX_BOOT" ] || die "boot.img is $SIZE bytes, over the 16 MB window"
-echo "boot.img: $SIZE bytes, kernel $KVER, dtb $(basename "$DTB")"
+echo "boot.img: $SIZE bytes, kernel $KVER, dtb $(basename "$DTB"), NAND driver $MOD"
 
 if [ "${1:-}" != "write" ]; then
 	echo
@@ -105,7 +113,10 @@ echo "== 3. NAND driver"
 # reconcile its mapping, and with writes refused it takes the refusal for
 # failing blocks.
 if [ ! -b /dev/boot ] || [ ! -b /dev/data ]; then
-	modprobe "$MOD" readonly=0 allow_markbad=0 allow_meta=0 parts=all use_cache=0
+	for m in amlnf amlnfw; do
+		[ ! -d /sys/module/$m ] || die "$m is already loaded, but /dev/boot and /dev/data are not there"
+	done
+	modprobe "$MOD" $LOADOPTS
 fi
 i=0
 while [ ! -b /dev/boot ] || [ ! -b /dev/data ]; do
@@ -114,9 +125,14 @@ while [ ! -b /dev/boot ] || [ ! -b /dev/data ]; do
 	sleep 1
 done
 P=/sys/module/$MOD/parameters
-[ "$(cat $P/allow_markbad)" = 0 ] && [ "$(cat $P/allow_meta)" = 0 ] ||
-	die "allow_markbad or allow_meta is on"
-[ "$(cat $P/readonly)" = 0 ] || die "driver is read-only"
+[ -d "$P" ] || die "the partitions are there, but not through $MOD"
+if [ "$MOD" = amlnf ]; then
+	[ "$(cat $P/allow_markbad)" = 0 ] && [ "$(cat $P/allow_meta)" = 0 ] ||
+		die "allow_markbad or allow_meta is on"
+	[ "$(cat $P/readonly)" = 0 ] || die "driver is read-only"
+else
+	[ "$(cat $P/ro)" = N ] || die "driver is read-only"
+fi
 
 echo "== 4. /dev/boot"
 WANT=$(sha256sum "$IMG" | awk '{print $1}')
@@ -127,7 +143,7 @@ echo "/dev/boot matches: $GOT"
 
 echo "== 5. /dev/data"
 findmnt -n /dev/data >/dev/null 2>&1 && die "/dev/data is mounted"
-mke2fs -F -q -t ext4 -L NANDROOT -m 0 /dev/data
+mke2fs -F -q $MKFS -t ext4 -L NANDROOT -m 0 /dev/data
 mkdir -p "$MNT"
 mount -t ext4 -o noatime /dev/data "$MNT"
 echo "Copying the system from the SD card. This takes a while."

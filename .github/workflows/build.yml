@@ -28,6 +28,7 @@ jobs:
       matrix:
         include:
           - { box: s805, board: aml-s805-mxq, ext: "trashbian,tvbox-minimal", qemu: arm }
+          - { box: s805-amlnfw, board: aml-s805-mxq, ext: "trashbian,nand-amlnfw,tvbox-minimal", qemu: arm }
           - { box: rk322x, board: rk322x-box, ext: "trashbian,vendorwrap-rk322x,tvbox-minimal", qemu: arm }
           - { box: s905w, board: aml-s9xx-box, ext: "trashbian,vendorwrap-gxl,tvbox-minimal", qemu: arm64 }
     steps:
@@ -58,12 +59,14 @@ jobs:
           path: |
             build/cache/git-bare
             build/cache/rootfs
-          key: ${{ matrix.box }}-src-${{ env.ARMBIAN_COMMIT }}
+          key: ${{ matrix.box == 's805-amlnfw' && 's805' || matrix.box }}-src-${{ env.ARMBIAN_COMMIT }}
       - uses: actions/cache@v4
         with:
           path: build/cache/ccache
           key: ${{ matrix.box }}-ccache-${{ github.run_id }}
-          restore-keys: ${{ matrix.box }}-ccache-
+          restore-keys: |
+            ${{ matrix.box }}-ccache-
+            ${{ matrix.board == 'aml-s805-mxq' && 's805-ccache-' || 'nada' }}
       - name: Build
         working-directory: build
         run: |
@@ -86,10 +89,12 @@ jobs:
           [ "$(ls k/lib/modules | cut -d- -f1)" = "$KERNEL" ]
           find k/lib/modules/*/extra -name '*.ko' || true
           case ${{ matrix.box }} in
-            s805) ls k/lib/modules/*/extra/amlnf.ko ;;
+            s805*) ls -la k/lib/modules/*/extra/amlnf.ko k/lib/modules/*/extra/amlnfw.ko ;;
             rk322x) ls k/lib/modules/*/extra/rknandw.ko ;;
           esac
-      - uses: actions/upload-artifact@v4
+      # s805-amlnfw is the same kernel as s805: only its image is kept
+      - if: matrix.box != 's805-amlnfw'
+        uses: actions/upload-artifact@v4
         with: { name: "kernel-${{ matrix.box }}", path: kernel/ }
       - uses: actions/upload-artifact@v4
         with: { name: "image-${{ matrix.box }}", path: image/, compression-level: 0 }
@@ -148,6 +153,7 @@ jobs:
         run: |
           . ./versions.env; TAG=$KERNEL-$PKGREL
           sh config/build-deb.sh $PWD/rel
+          sed -i "s/@TAG@/$TAG/" NOTES.md
           cd rel; find . -mindepth 2 -type f -exec mv -t . {} +; find . -mindepth 1 -type d -empty -delete
           rm -f linux-libc-dev-*.deb
           sha256sum * > ../SHA256SUMS; mv ../SHA256SUMS .; cat SHA256SUMS

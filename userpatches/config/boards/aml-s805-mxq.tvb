@@ -48,6 +48,7 @@ function pre_umount_final_image__mxq_boot_scr_names() {
 # Wi-Fi (ssv6xxx), video and GPU are separate .deb packages, built against
 # this build's linux-headers.
 declare -g MXQ_AMLNF_COMMIT="5368c92134b548fb170ce0d7c2817a7b0a5b2e2e"
+declare -g MXQ_AMLNFW_COMMIT="05f497f07e21c5ae014f4008d1ca99e7ad3fdf1b"
 function pre_package_kernel_image__mxq_extra_modules() {
 	declare extra="${tmp_kernel_install_dirs[INSTALL_MOD_PATH]}/lib/modules/${kernel_version_family}/extra"
 	declare name commit src ko
@@ -70,6 +71,18 @@ function pre_package_kernel_image__mxq_extra_modules() {
 			exit_with_error "mxq module ${name} @ ${commit:0:7} failed to build (no NAND driver)"
 		fi
 	done
+	# amlnfw: the same vendor driver, wrapped instead of ported. Both are in the
+	# package and blacklisted; /etc/trashbian/nand-driver says which one the
+	# installer uses (extension nand-amlnfw).
+	src="${SRC}/cache/sources/mxq-amlnfw"
+	rm -rf "${src}"
+	git clone --quiet "https://github.com/trashelec/amlnf-wrapper.git" "${src}" &&
+		git -C "${src}" checkout --quiet "${MXQ_AMLNFW_COMMIT}" ||
+		exit_with_error "amlnf-wrapper @ ${MXQ_AMLNFW_COMMIT:0:7}: fetch"
+	run_host_command_logged env "PATH=${kernel_work_dir}/scripts/dtc:${PATH}" make -C "${src}" \
+		ARCH=arm "CROSS_COMPILE=${KERNEL_COMPILER}" "KDIR=${kernel_work_dir}" KBUILD_MODPOST_WARN=1
+	run_host_command_logged "${KERNEL_COMPILER}strip" --strip-debug -o "${extra}/amlnfw.ko" "${src}/build/amlnfw.ko"
+	display_alert "mxq module built" "amlnfw @ ${MXQ_AMLNFW_COMMIT:0:7}" "info"
 	# modules_install ran depmod before extra/ was filled
 	run_host_command_logged depmod -b "${tmp_kernel_install_dirs[INSTALL_MOD_PATH]}" "${kernel_version_family}"
 }
@@ -87,7 +100,9 @@ function post_family_tweaks__mxq_nand_kit_and_firmware() {
 	# written partition read-only: it takes the refused writes for failing
 	# blocks and brings the box down. install-to-internal loads it by name, with
 	# readonly=0, which a blacklist does not prevent.
-	echo "blacklist amlnf" > "${SDCARD}/etc/modprobe.d/amlnf.conf"
+	printf 'blacklist amlnf\nblacklist amlnfw\n' > "${SDCARD}/etc/modprobe.d/amlnf.conf"
+	mkdir -p "${SDCARD}/etc/trashbian"
+	[[ -s "${SDCARD}/etc/trashbian/nand-driver" ]] || echo amlnf > "${SDCARD}/etc/trashbian/nand-driver"
 	# meson-mx-sdio is a module on edge (to be able to work on it in place);
 	# when booting from the SD card the root sits behind it, so the initrd
 	# must carry it.

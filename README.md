@@ -15,16 +15,27 @@ untouched and at a fixed revision. It is **not Armbian**, and the Armbian
 project does not support it. The same box name is sold with many different
 boards inside: expect to adapt the device tree if yours differs.
 
-## Tested in 7.3.8-1
+## Tested
 
 | | S905W | RK322x | S805 |
 |---|---|---|---|
-| `trashbian-config` on an installed system | yes | yes | no |
-| Wi-Fi, video decoder, GPU from these packages | yes | yes | no, only built |
-| SD image of this release booted | no | yes | no |
+| SD image boots | not yet | yes | not yet |
+| `install-to-internal` from that image, boot without the card | not yet | yes | not yet |
+| `trashbian-config`: Wi-Fi, video, GPU | yes | yes | not yet, only built |
 
-One unit of each. The kernel has the same configuration as the one those two
-boxes were already running.
+One unit of each, with the files of 7.3.8-1.
+
+## The two S805 images
+
+| Image | NAND driver |
+|---|---|
+| `s805` | [amlnf](https://github.com/trashelec/amlnf): Amlogic's driver, ported (its source was changed) |
+| `s805-amlnfw` | [amlnf-wrapper](https://github.com/trashelec/amlnf-wrapper): the same driver, source untouched behind a compatibility layer |
+
+The kernel is the same and carries both modules; `/etc/trashbian/nand-driver`
+says which one `install-to-internal` puts in the boot image. The second one is
+**experimental**: it has written to the NAND on 7.2.7, but it was never the root
+of an installed system. Discard (TRIM) is off in it.
 
 ## Use
 

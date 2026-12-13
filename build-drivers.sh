@@ -103,7 +103,9 @@ for d in $DRV; do
 	DEP="$IMGPKG (= $IMGVER)"; PROV=
 	[ $d != gpu ] || DEP="$DEP, libdrm2, python3"
 	[ $BOX-$d != s805-wifi ] || DEP="$DEP, trashbian-s805-sdio"
-	case $d in gpu|video) PROV="Provides: $OLD" ;; esac
+	# Kodi and RetroArch depend on the old package's name: the GPU answers for it,
+	# so that it cannot be removed from under them
+	[ $d != gpu ] || PROV="Provides: $OLD"
 	{ echo "Package: $N"; echo "Version: $TAG"; echo "Architecture: $DEBARCH"; echo "Maintainer: trashelec"
 	  echo "Section: kernel"; echo "Priority: optional"; echo "Depends: $DEP"; echo "Recommends: trashbian-config"
 	  echo "Conflicts: $OLD (<< 8)"; [ -z "$PROV" ] || echo "$PROV"
