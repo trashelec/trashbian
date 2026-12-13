@@ -1,0 +1,3 @@
+# I2S to HDMI through the vendor driver instead of the mainline AIU card
+blacklist snd_soc_meson_gx_sound_card
+blacklist snd_soc_meson_aiu

@@ -1,0 +1,4 @@
+# vendor Mali (mali.ko + libmali) instead of lima
+blacklist lima
+# top of the Meson8b table; the kernel leaves it at 255 MHz
+options mali vw_gpu_hz=510000000

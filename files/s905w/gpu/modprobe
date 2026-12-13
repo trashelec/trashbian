@@ -1,0 +1,5 @@
+# vendor Mali (mali.ko + libmali) instead of lima
+blacklist lima
+options mali vw_gpu_hz=400000000
+# u-boot's framebuffer shows up as a second DRM card; meson DRM owns the display
+blacklist simpledrm

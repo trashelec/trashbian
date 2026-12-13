@@ -1,0 +1,154 @@
+name: build
+
+# kernel + image of the 3 boxes -> one .deb per driver, against those very
+# headers -> (if asked) a release with everything, under one version.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "publish the release (tag KERNEL-RELEASE of versions.env)"
+        type: boolean
+        default: false
+      image_run:
+        description: "reuse the kernels and images of this run instead of building them"
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  image:
+    if: inputs.image_run == ''
+    name: image ${{ matrix.box }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { box: s805, board: aml-s805-mxq, ext: "trashbian,tvbox-minimal", qemu: arm }
+          - { box: rk322x, board: rk322x-box, ext: "trashbian,vendorwrap-rk322x,tvbox-minimal", qemu: arm }
+          - { box: s905w, board: aml-s9xx-box, ext: "trashbian,vendorwrap-gxl,tvbox-minimal", qemu: arm64 }
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost \
+            /usr/lib/jvm /opt/hostedtoolcache /usr/share/swift /usr/local/.ghcup || true
+          sudo docker system prune -af || true
+          df -h /
+      - uses: actions/checkout@v4
+        with: { path: trashbian }
+      - name: armbian/build, untouched, at the pinned commit
+        run: |
+          . trashbian/versions.env
+          echo "ARMBIAN_COMMIT=$ARMBIAN_COMMIT" >> $GITHUB_ENV
+          git init -q build
+          git -C build remote add origin https://github.com/armbian/build
+          git -C build fetch -q --depth 1 origin "$ARMBIAN_COMMIT"
+          git -C build checkout -q FETCH_HEAD
+          cp -a trashbian/userpatches build/userpatches
+          cp trashbian/versions.env build/userpatches/
+          sh trashbian/config/build-deb.sh $PWD/cfg
+          cp cfg/trashbian-config_*.deb build/userpatches/trashbian-config.deb
+      - uses: docker/setup-qemu-action@v3
+        with: { platforms: "${{ matrix.qemu }}" }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            build/cache/git-bare
+            build/cache/rootfs
+          key: ${{ matrix.box }}-src-${{ env.ARMBIAN_COMMIT }}
+      - uses: actions/cache@v4
+        with:
+          path: build/cache/ccache
+          key: ${{ matrix.box }}-ccache-${{ github.run_id }}
+          restore-keys: ${{ matrix.box }}-ccache-
+      - name: Build
+        working-directory: build
+        run: |
+          ./compile.sh BOARD=${{ matrix.board }} ENABLE_EXTENSIONS=${{ matrix.ext }} \
+            BRANCH=edge RELEASE=trixie BUILD_MINIMAL=yes BUILD_DESKTOP=no \
+            KERNEL_CONFIGURE=no EXPERT=yes USE_CCACHE=yes KERNEL_GIT=shallow \
+            SHOW_LOG=yes ALLOW_ROOT=yes COMPRESS_OUTPUTIMAGE=sha,xz DOCKER_PRIVILEGED=yes
+      - name: Make caches readable
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" build/cache/ccache build/cache/git-bare build/cache/rootfs 2>/dev/null || true
+      - name: Collect
+        run: |
+          . trashbian/versions.env
+          mkdir -p kernel image
+          find build/output -type f -name 'linux-*.deb' -exec cp {} kernel/ \;
+          IMG=$(find build/output/images -type f -name '*.img.xz' | head -1)
+          cp "$IMG" image/trashbian_${KERNEL}-${RELEASE}_${{ matrix.box }}.img.xz
+          ls -la kernel image
+          dpkg-deb -x $(ls kernel/linux-image-*.deb) k
+          [ "$(ls k/lib/modules | cut -d- -f1)" = "$KERNEL" ]
+          find k/lib/modules/*/extra -name '*.ko' || true
+          case ${{ matrix.box }} in
+            s805) ls k/lib/modules/*/extra/amlnf.ko ;;
+            rk322x) ls k/lib/modules/*/extra/rknandw.ko ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        with: { name: "kernel-${{ matrix.box }}", path: kernel/ }
+      - uses: actions/upload-artifact@v4
+        with: { name: "image-${{ matrix.box }}", path: image/, compression-level: 0 }
+
+  drivers:
+    needs: image
+    if: ${{ !cancelled() && (needs.image.result == 'success' || inputs.image_run != '') }}
+    name: drivers ${{ matrix.box }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { box: s805, runner: ubuntu-24.04 }
+          - { box: rk322x, runner: ubuntu-24.04 }
+          - { box: s905w, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    container: debian:trixie
+    timeout-minutes: 60
+    steps:
+      - name: Toolchain
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends build-essential bc bison flex libssl-dev libelf-dev \
+            device-tree-compiler kmod git curl ca-certificates file python3 pahole cpio xz-utils zstd
+          [ "$(dpkg --print-architecture)" = arm64 ] ||
+            apt-get install -y -qq --no-install-recommends gcc-arm-linux-gnueabihf libc6-dev-armhf-cross
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kernel-${{ matrix.box }}
+          run-id: ${{ inputs.image_run || github.run_id }}
+          github-token: ${{ github.token }}
+          path: kernel
+      - run: ./build-drivers.sh ${{ matrix.box }} kernel out
+      - uses: actions/upload-artifact@v4
+        with: { name: "drivers-${{ matrix.box }}", path: out/*.deb }
+
+  release:
+    needs: drivers
+    if: ${{ !cancelled() && needs.drivers.result == 'success' && inputs.publish }}
+    runs-on: ubuntu-24.04
+    permissions: { contents: write, actions: read }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: "drivers-*", merge-multiple: true, path: rel }
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: "{kernel,image}-*"
+          merge-multiple: true
+          run-id: ${{ inputs.image_run || github.run_id }}
+          github-token: ${{ github.token }}
+          path: rel
+      - name: Publish
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          . ./versions.env; TAG=$KERNEL-$RELEASE
+          sh config/build-deb.sh $PWD/rel
+          cd rel; find . -mindepth 2 -type f -exec mv -t . {} +; find . -mindepth 1 -type d -empty -delete
+          rm -f linux-libc-dev-*.deb
+          sha256sum * > ../SHA256SUMS; mv ../SHA256SUMS .; cat SHA256SUMS
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "trashbian $TAG" --notes-file ../NOTES.md *

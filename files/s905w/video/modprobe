@@ -1,0 +1,3 @@
+# Amlogic's amvdec instead of the mainline decoder
+blacklist meson_vdec
+softdep amvdec_ports pre: amvdec_mh264_v4l amvdec_h265_v4l amvdec_vp9_v4l

@@ -1,0 +1,3 @@
+# Amlogic's SD + SDIO host. Its node comes in the boot dtb (trashbian-config dt)
+blacklist meson_mx_sdio
+blacklist aml_sdio_dt

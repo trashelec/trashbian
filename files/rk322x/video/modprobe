@@ -1,0 +1,3 @@
+# rkmpp (mpp_service: RKVDEC + VPU2) instead of the mainline decoders
+blacklist hantro_vpu
+blacklist rockchip_vdec

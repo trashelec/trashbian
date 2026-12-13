@@ -1,0 +1,297 @@
+#!/bin/sh
+# trashbian-config: choose which vendor drivers to install on this box.
+# Nothing is installed, removed or rewritten without being asked for.
+set -eu
+
+TAG=@TAG@                 # release this script belongs to
+KERNEL=@KERNEL@
+REPO=https://github.com/trashelec/trashbian
+URL=${TRASHBIAN_URL:-$REPO/releases/download/$TAG}
+OVL=/usr/share/trashbian/overlays
+CACHE=/var/cache/trashbian
+STATE=/var/lib/trashbian
+SSV=https://raw.githubusercontent.com/trashelec/ssvwrap/@SSVWRAP@
+UCODE=https://raw.githubusercontent.com/CoreELEC/media_modules-aml/59a6526d4de7b005759dad4fa181456b4916cd82/firmware/video_ucode.bin
+
+usage() {
+	cat <<-USAGE
+	trashbian-config                     menu
+	trashbian-config status              box, kernel and drivers
+	trashbian-config install DRIVER...   install drivers
+	trashbian-config remove DRIVER...    remove drivers
+	trashbian-config dt                  redo the device tree for the drivers installed
+
+	-y            do not ask for confirmation
+	--nand-boot   S805: allow rewriting the boot image in the NAND (sdio, wifi,
+	              video and gpu need it; -y alone does not allow it)
+	USAGE
+}
+die() { echo "trashbian-config: $*" >&2; exit 1; }
+say() { echo "== $*"; }
+
+detect() {
+	c=$(tr '\0' ' ' < /proc/device-tree/compatible 2>/dev/null || true)
+	case " $c" in
+		*amlogic,meson8b*)
+			BOX=s805 NAME="Amlogic S805" ARCH=armhf KREL=$KERNEL-edge-meson
+			ALL="sdio wifi video audio gpu bt" OLD=tvbox-s805-drivers ;;
+		*rockchip,rk3228*|*rockchip,rk3229*)
+			BOX=rk322x NAME="Rockchip RK322x" ARCH=armhf KREL=$KERNEL-edge-rockchip
+			ALL="wifi video gpu bt" OLD=tvbox-rk322x-drivers ;;
+		*amlogic,s905w*|*amlogic,s905x\ *|*amlogic,meson-gxl*)
+			BOX=s905w NAME="Amlogic S905W/S905X" ARCH=arm64 KREL=$KERNEL-edge-meson64
+			ALL="wifi video gpu bt" OLD=tvbox-gxl-drivers ;;
+		*) die "unknown box: $c" ;;
+	esac
+	ROOT=$(findmnt -n -o SOURCE /)
+	DISK=$(lsblk -no PKNAME "$ROOT" 2>/dev/null | head -1 || true)
+	ONSD=
+	if [ -n "$DISK" ] && [ "$(cat "/sys/block/$DISK/device/type" 2>/dev/null)" = SD ]; then ONSD=1; fi
+}
+
+describe() {
+	case $1 in
+		sdio)  echo "SD card and SDIO host (Amlogic)" ;;
+		wifi)  echo "Wi-Fi SSV6051/SSV6256 (iComm)" ;;
+		video) echo "hardware video decoder" ;;
+		audio) echo "HDMI audio (Amlogic)" ;;
+		gpu)   echo "Mali GPU, kernel driver and libmali" ;;
+		bt)    echo "USB Bluetooth dongle 0a12:0001 rev 19.15" ;;
+	esac
+}
+pkg() { if [ "$1" = bt ]; then echo "btusb-csr1915-$KREL"; else echo "trashbian-$BOX-$1"; fi; }
+has() { [ "$(dpkg-query -W -f '${db:Status-Status}' "$1" 2>/dev/null)" = installed ]; }
+in_list() { case " $2 " in *" $1 "*) return 0 ;; esac; return 1; }
+installed() { for d in $ALL; do if has "$(pkg "$d")"; then printf '%s ' "$d"; fi; done; }
+
+need_root() { [ "$(id -u)" = 0 ] || die "run as root"; }
+need_kernel() {
+	[ "$(uname -r)" = "$KREL" ] ||
+		die "this release is for kernel $KREL, and the box runs $(uname -r). See $REPO/releases"
+}
+ask() {
+	[ -z "$YES" ] || return 0
+	if [ -n "$MENU" ]; then whiptail --title trashbian --yesno "$1" 18 72; return; fi
+	[ -t 0 ] || die "no terminal to ask on: use -y"
+	printf '%s\n[y/N] ' "$1"; read -r a; [ "$a" = y ] || [ "$a" = Y ]
+}
+
+# get SHA256 URL DEST: download and check; DEST only appears if it is right
+get() {
+	mkdir -p "$(dirname "$3")"
+	curl -fsSL --retry 3 -o "$3.part" "$2" || die "download failed: $2"
+	[ "$(sha256sum < "$3.part" | cut -d' ' -f1)" = "$1" ] || die "bad checksum: $2"
+	mv "$3.part" "$3"
+}
+fetch() { # FILE of the release, checked against its SHA256SUMS
+	want=$(awk -v f="$1" '$2==f{print $1}' "$CACHE/SHA256SUMS")
+	[ -n "$want" ] || die "$1 is not in SHA256SUMS"
+	get "$want" "$URL/$1" "$CACHE/$1"
+}
+blob() { # vendor firmware, from its public source; a file already there is kept
+	[ ! -e "$3" ] || return 0
+	get "$1" "$2" "$3"
+	echo "   $3"
+}
+firmware() {
+	if in_list wifi "$1"; then
+		say "Wi-Fi firmware (iComm, not part of the packages)"
+		blob 67c78466586a523197c80cfebbd3c8b1e3ae78acc4fc4f34301537a00c2b2cef $SSV/w51/vendor/firmware/ssv6051-sw.bin /lib/firmware/ssv6051-original/ssv6051-sw.bin
+		blob 9a0d93750d7a1cedc99ceb399cff691b7d8d57e92a161cdfe43842eb552e95a1 $SSV/w51/config/ssv6051-wifi.cfg /lib/firmware/ssvwrap/ssv6051-wifi.cfg
+		blob 4bf11aebbdb59cfbcc360827d6f3bf9742ae379c4397f7869b71771462bc1486 $SSV/w65/vendor/image/ssv6x5x-sw.bin /lib/firmware/ssv6x5x-original/ssv6x5x-sw.bin
+		blob 1e9d14ba93fbf2c28a6a8785b03039012cdf03ef9db2a5f11ca25b07220dc71f $SSV/w65/config/ssv6x5x-wifi.cfg /lib/firmware/ssvwrap/ssv6x5x-wifi.cfg
+	fi
+	if [ $BOX = s905w ] && in_list video "$1"; then
+		say "video microcode (Amlogic, not part of the packages)"
+		blob 9d87cea2b474a00dc2cd42cc7dd32af4b0cd5b0144ed7b444a295afc1359a501 $UCODE /lib/firmware/video/video_ucode.bin
+	fi
+}
+
+# ---- device tree: base + the overlays of the drivers that are installed
+keep_copy() { [ -e "$1.trashbian-orig" ] || cp -a "$1" "$1.trashbian-orig"; }
+overlays() { # different packages may carry the same overlay: each content once
+	[ -d $OVL ] || return 0
+	find $OVL -name '*.dtbo' -exec md5sum {} + | sort -k2 | awk '!seen[$1]++{print $2}'
+}
+dt_rk322x() {
+	env=/boot/armbianEnv.txt
+	[ -f $env ] || die "$env missing"
+	cur=$(sed -n 's/^user_overlays=//p' $env); new=
+	for o in $cur; do [ "$o" = rk3229-mpp ] || new="$new $o"; done
+	mkdir -p /boot/overlay-user
+	for f in $(overlays); do
+		cp "$f" /boot/overlay-user/; new="$new $(basename "$f" .dtbo)"
+	done
+	new=${new# }
+	[ "$new" != "$cur" ] || return 0
+	keep_copy $env
+	if grep -q '^user_overlays=' $env; then sed -i "s|^user_overlays=.*|user_overlays=$new|" $env
+	else echo "user_overlays=$new" >> $env; fi
+	sync; echo "   $env: user_overlays=$new"
+}
+dt_s905w() {
+	ext=/boot/extlinux/extlinux.conf
+	[ -f $ext ] || die "$ext missing"
+	fdt=$(awk 'tolower($1)=="fdt"{print $2; exit}' $ext)
+	[ -n "$fdt" ] || die "no fdt line in $ext"
+	base=${fdt%.dtb}; base=${base%-amvdec}
+	top=/boot; case $base in /boot/*) top= ;; esac
+	[ -f "$top$base.dtb" ] || die "$top$base.dtb missing"
+	want=$base.dtb
+	set -- $(overlays)
+	if [ $# -gt 0 ]; then
+		want=$base-amvdec.dtb
+		fdtoverlay -i "$top$base.dtb" -o "$top$want.new" "$@"
+		mv "$top$want.new" "$top$want"
+	fi
+	sync
+	[ "$want" != "$fdt" ] || return 0
+	keep_copy $ext
+	sed -i "s|^\([[:space:]]*[Ff][Dd][Tt][[:space:]]\{1,\}\).*|\1$want|" $ext
+	sync; echo "   $ext: fdt $want"
+}
+dt_s805() {
+	if [ "$ROOT" != /dev/data ]; then echo "   the system is not on the NAND: boot image not touched"; return 0; fi
+	base=/usr/lib/linux-image-$KREL/meson8b-mxq-nand.dtb
+	out=$STATE/boot.dtb
+	[ -f "$base" ] || die "$base missing"
+	mkdir -p $STATE
+	set -- $(overlays)
+	if [ $# -gt 0 ]; then fdtoverlay -i "$base" -o $out.new "$@"; else cp "$base" $out.new; fi
+	[ -e $STATE/boot.img.orig ] ||
+		dd if=/dev/boot of=$STATE/boot.img.orig bs=1M count=16 status=none
+	/usr/lib/trashbian/s805-update-boot --dtb $out.new
+	mv $out.new $out
+}
+nand_boot_ok() {
+	[ $BOX = s805 ] && [ "$ROOT" = /dev/data ] || return 0
+	[ -z "$NANDBOOT" ] || return 0
+	[ -z "$YES" ] || die "this rewrites the boot image in the NAND: add --nand-boot"
+	ask "The device tree of this box is inside the boot image, in the NAND (/dev/boot).
+
+This REWRITES that image: the kernel and initrd stay, the device tree changes. A power cut during the write can leave the box unable to start from the NAND.
+
+Rewrite it?" || die "cancelled, nothing changed"
+}
+touches_dt() {
+	for d in $1; do
+		case $BOX-$d in s805-sdio|s805-video|s805-gpu|rk322x-video|s905w-video) return 0 ;; esac
+	done
+	return 1
+}
+
+# ---- install / remove
+change() { # "to install" "to remove"
+	add=$1 del=$2
+	need_root; need_kernel
+	for d in $add $del; do in_list "$d" "$ALL" || die "no driver '$d' for this box ($ALL)"; done
+	# on the S805 the Wi-Fi hangs on the vendor SDIO host
+	if [ $BOX = s805 ] && in_list wifi "$add" && ! in_list sdio "$add" && ! has "$(pkg sdio)"; then add="sdio $add"; fi
+	if [ $BOX = s805 ] && in_list sdio "$del" && ! in_list wifi "$del" && has "$(pkg wifi)"; then del="$del wifi"; fi
+	[ -n "$add$del" ] || { echo "Nothing to change."; return 0; }
+	if [ -n "$ONSD" ]; then
+		for d in $add; do [ "$d" = bt ] ||
+			die "the system runs from the SD card. Install it to the internal storage first (bt is the only driver allowed here)"; done
+	fi
+	migrate=
+	if has $OLD && [ -n "$add" ] && [ "$add" != bt ]; then
+		for d in $ALL; do [ "$d" = bt ] || in_list "$d" "$add" ||
+			die "$OLD (all drivers in one package) is installed and would be replaced: choose all of them ($ALL; bt is optional)"; done
+		migrate=1
+	fi
+	ask "Box: $NAME, kernel $KREL
+
+Install: ${add:-nothing}
+Remove: ${del:-nothing}${migrate:+
+Replace: $OLD}
+
+Go ahead?" || die "cancelled, nothing changed"
+	if touches_dt "$add $del"; then nand_boot_ok; fi
+
+	if [ -n "$add" ]; then
+		# everything is downloaded and checked before anything changes
+		command -v curl >/dev/null || die "curl missing"
+		mkdir -p $CACHE
+		say "downloading from $URL"
+		curl -fsSL --retry 3 -o $CACHE/SHA256SUMS "$URL/SHA256SUMS" || die "download failed: $URL/SHA256SUMS"
+		debs=
+		[ "$(dpkg-query -W -f '${Version}' trashbian-config 2>/dev/null)" = "$TAG" ] || debs="trashbian-config_${TAG}_all.deb"
+		for d in $add; do
+			if [ "$d" = bt ]; then f=$(awk -v p="$(pkg bt)_" 'index($2,p)==1{print $2}' $CACHE/SHA256SUMS)
+			else f=$(pkg "$d")_${TAG}_$ARCH.deb; fi
+			[ -n "$f" ] || die "no package for $d in this release"
+			debs="$debs $f"
+		done
+		for f in $debs; do echo "   $f"; fetch "$f"; done
+		firmware "$add"
+		set --; for f in $debs; do set -- "$@" "$CACHE/$f"; done
+		if [ -n "$migrate" ]; then
+			# programs that depend on the old package are satisfied by the new
+			# ones (Provides), which come right below
+			say "replacing $OLD"
+			dpkg --remove --force-depends $OLD
+		fi
+		say "installing"
+		DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends "$@" ||
+			{ apt-get -q update; DEBIAN_FRONTEND=noninteractive apt-get -y install --no-install-recommends "$@"; } ||
+			die "installation failed; the packages are in $CACHE"
+		find $CACHE -maxdepth 1 -name '*.deb' -delete
+	fi
+	if [ -n "$del" ]; then
+		say "removing"
+		set --; for d in $del; do if has "$(pkg "$d")"; then set -- "$@" "$(pkg "$d")"; fi; done
+		# dpkg refuses when a program needs one of them; apt would remove that program too
+		if [ $# -gt 0 ]; then dpkg --remove "$@" || die "not removed (see above)"; fi
+	fi
+	if touches_dt "$add $del"; then say "device tree"; dt_$BOX; fi
+	say "done. Reboot to use the new set: $(installed)"
+}
+
+status() {
+	echo "box:     $NAME"
+	echo "kernel:  $(uname -r) (this release: $KREL)"
+	echo "root:    $ROOT${ONSD:+ (SD card)}"
+	echo "release: $TAG"
+	if has $OLD; then echo "older:   $OLD (all drivers in one package)"; fi
+	for d in $ALL; do
+		s=-; if has "$(pkg "$d")"; then s=$(dpkg-query -W -f '${Version}' "$(pkg "$d")"); fi
+		printf '  %-6s %-9s %s\n' "$d" "$s" "$(describe "$d")"
+	done
+}
+
+menu() {
+	need_root; need_kernel
+	command -v whiptail >/dev/null || { usage; die "whiptail missing: use the commands above"; }
+	have=$(installed); set --
+	for d in $ALL; do
+		s=OFF; if in_list "$d" "$have"; then s=ON; fi
+		set -- "$@" "$d" "$(describe "$d")" $s
+	done
+	sel=$(whiptail --title "trashbian $TAG - $NAME" --separate-output --checklist \
+		"Drivers for kernel $KREL. Space marks, Enter goes on.\nMarked = installed. Nothing changes before the next question." \
+		18 74 7 "$@" 3>&1 1>&2 2>&3) || { echo "Nothing changed."; exit 0; }
+	sel=$(echo $sel); MENU=1; add= del=
+	for d in $sel; do in_list "$d" "$have" || add="$add $d"; done
+	for d in $have; do in_list "$d" "$sel" || del="$del $d"; done
+	change "${add# }" "${del# }"
+}
+
+YES= NANDBOOT= MENU= cmd= args=
+for a in "$@"; do
+	case $a in
+		-y) YES=1 ;;
+		--nand-boot) NANDBOOT=1 ;;
+		-h|--help) usage; exit 0 ;;
+		-*) usage; exit 2 ;;
+		*) if [ -z "$cmd" ]; then cmd=$a; else args="$args $a"; fi ;;
+	esac
+done
+detect
+case $cmd in
+	"") menu ;;
+	status) status ;;
+	install) [ -n "$args" ] || { usage; exit 2; }; change "${args# }" "" ;;
+	remove) [ -n "$args" ] || { usage; exit 2; }; change "" "${args# }" ;;
+	dt) need_root; need_kernel; nand_boot_ok; dt_$BOX ;;
+	*) usage; exit 2 ;;
+esac

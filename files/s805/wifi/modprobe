@@ -1,0 +1,5 @@
+# ssvwrap (SSV6051 + SSV6256 vendor drivers) instead of the other ports
+blacklist ssv6051
+blacklist ssv6xxx
+blacklist ssv6x5x
+softdep ssvwrap pre: aml_sdio_w

@@ -1,0 +1,2 @@
+# vendor Mali (mali.ko + libmali) instead of lima
+blacklist lima

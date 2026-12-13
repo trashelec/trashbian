@@ -1,0 +1,65 @@
+# trashbian
+
+Debian for old TV boxes: one recipe that builds the kernel and the image of
+three boxes, and the vendor's own drivers as packages you install only if you
+want them.
+
+| Box | SoC | In the kernel package | Optional drivers |
+|---|---|---|---|
+| `s805` (MXQ) | Amlogic S805 | NAND ([amlnf](https://github.com/trashelec/amlnf)) | sdio, wifi, video, audio, gpu, bt |
+| `rk322x` | Rockchip RK3228/RK3229 | NAND ([rknand-wrapper](https://github.com/trashelec/rknand-wrapper)) | wifi, video, gpu, bt |
+| `s905w` | Amlogic S905W/S905X | (eMMC, mainline) | wifi, video, gpu, bt |
+
+It uses the [Armbian build framework](https://github.com/armbian/build),
+untouched and at a fixed revision. It is **not Armbian**, and the Armbian
+project does not support it. Each box was tested on one unit; the same name is
+sold with many different boards inside.
+
+## Use
+
+Write the image of your box to an SD card, boot it, and install to the internal
+storage (`install-to-internal` on the S805 and RK322x, `/root/install-aml.sh` on
+the S905W). Then, on the internal system:
+
+```sh
+sudo trashbian-config
+```
+
+It shows the drivers of your box, marks the ones installed, and changes only
+what you change, after showing the list and asking. The same without the menu:
+
+```sh
+trashbian-config status
+trashbian-config install wifi gpu
+trashbian-config remove gpu
+```
+
+- The first install needs a network cable: the Wi-Fi driver comes by download.
+- On the S805, `sdio`, `wifi`, `video` and `gpu` need nodes in the device tree,
+  which is inside the boot image in the NAND. The script asks separately before
+  rewriting it, and keeps a copy in `/var/lib/trashbian/boot.img.orig`.
+- It refuses to run on another kernel than the one its packages were built for.
+- It does not update the kernel.
+
+## Firmware
+
+The Wi-Fi firmware and the Amlogic video microcode are not in the packages.
+`trashbian-config` downloads them from where they are public, checks the
+sha256, and keeps a file that is already there. `libmali` is redistributed as
+ARM released it, with its licence.
+
+## How it is built
+
+`versions.env` pins everything: kernel tag, Armbian revision and the commit of
+each driver. The `build` workflow has three steps:
+
+1. **image**: kernel and SD image of each box;
+2. **drivers**: one `.deb` per driver, against the headers step 1 just made
+   (`build-drivers.sh`);
+3. **release**: everything under one tag, with `SHA256SUMS`.
+
+Each driver lives in its own repository; this one only builds and packages them.
+
+## License
+
+GPL-2.0 for what is here. The drivers follow the licence of their repositories.
