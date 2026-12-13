@@ -53,8 +53,8 @@ die() { echo "Stopping: $*"; exit 1; }
 
 ROOT=$(findmnt -n -o SOURCE /)
 case $ROOT in
-	/dev/mmcblk*) ;;
-	*) die "the current root is $ROOT; this only runs with the system booted from the SD card" ;;
+	/dev/mmcblk*|/dev/sd[a-z][0-9]*) ;;
+	*) die "the current root is $ROOT; this only runs with the system booted from the SD card or a USB stick" ;;
 esac
 
 # The S805 has no battery-backed clock: without network it boots with a wrong
