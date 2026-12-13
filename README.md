@@ -12,8 +12,19 @@ want them.
 
 It uses the [Armbian build framework](https://github.com/armbian/build),
 untouched and at a fixed revision. It is **not Armbian**, and the Armbian
-project does not support it. Each box was tested on one unit; the same name is
-sold with many different boards inside.
+project does not support it. The same box name is sold with many different
+boards inside: expect to adapt the device tree if yours differs.
+
+## Tested in 7.3.8-1
+
+| | S905W | RK322x | S805 |
+|---|---|---|---|
+| `trashbian-config` on an installed system | yes | yes | no |
+| Wi-Fi, video decoder, GPU from these packages | yes | yes | no, only built |
+| SD image of this release booted | no | no | no |
+
+One unit of each. The kernel has the same configuration as the one those two
+boxes were already running.
 
 ## Use
 

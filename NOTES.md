@@ -13,3 +13,7 @@ On a box that already runs this kernel:
 curl -fLO https://github.com/trashelec/trashbian/releases/download/7.3.8-1/trashbian-config
 sudo sh trashbian-config
 ```
+
+Tested on one S905W and one RK322x box that were already running this kernel:
+Wi-Fi, video decoder and GPU. **The S805 packages are only built, and none of
+the three SD images has been booted yet.** See the README.
