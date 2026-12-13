@@ -110,12 +110,21 @@ function post_family_tweaks__mxq_nand_kit_and_firmware() {
 		echo meson-mx-sdio >> "${SDCARD}/etc/initramfs-tools/modules"
 	# On 7.2 the ondemand governor stalls CPU0 for seconds while it moves
 	# the CPU clock (meson8b_cpu_clk_notifier_cb, under dbs_work_handler).
-	# Until that is fixed the CPU runs at a fixed clock.  The image has no
-	# cpufrequtils, so Armbian's GOVERNOR is not applied; set it at boot.
+	# Until that is fixed the CPU runs at a fixed clock.  Seen again on 7.3.8:
+	# RCU stall on CPU0, box gone, with a USB hub and a Bluetooth dongle in.
+	# armbian-hardware-optimization applies /etc/default/cpufrequtils after
+	# this, so that file is changed too (mxq_fixed_cpu_clock below).
 	if [[ "${BRANCH}" == "edge" ]]; then
 		echo "w /sys/devices/system/cpu/cpufreq/policy0/scaling_governor - - - - performance" \
 			> "${SDCARD}/etc/tmpfiles.d/mxq-cpufreq.conf"
 	fi
+}
+
+function pre_umount_final_image__mxq_fixed_cpu_clock() {
+	[[ "${BRANCH}" == "edge" ]] || return 0
+	sed -i 's/^GOVERNOR=.*/GOVERNOR=performance/' "${MOUNT}/etc/default/cpufrequtils"
+	grep -qx 'GOVERNOR=performance' "${MOUNT}/etc/default/cpufrequtils" ||
+		exit_with_error "mxq: GOVERNOR not set in /etc/default/cpufrequtils"
 }
 
 # Booting from the SD card, use the NAND dtb on edge: it keeps the card slot
