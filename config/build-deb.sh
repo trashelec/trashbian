@@ -3,7 +3,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 . ./versions.env
-TAG=$KERNEL-$RELEASE; OUT=$1; P=$(mktemp -d)
+TAG=$KERNEL-$PKGREL; OUT=$1; P=$(mktemp -d)
 mkdir -p "$OUT" "$P/DEBIAN" "$P/usr/sbin" "$P/usr/lib/trashbian"; find "$P" -type d -exec chmod 755 {} +
 sed "s/@TAG@/$TAG/; s/@KERNEL@/$KERNEL/; s/@SSVWRAP@/$ssvwrap/" config/trashbian-config > "$OUT/trashbian-config"
 sh -n "$OUT/trashbian-config"

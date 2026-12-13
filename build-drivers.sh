@@ -5,7 +5,7 @@
 set -euo pipefail
 BOX=$1; DEBS=$(realpath "$2"); mkdir -p "$3"; OUT=$(realpath "$3")
 TOP=$(dirname "$(realpath "$0")"); . "$TOP/versions.env"
-TAG=$KERNEL-$RELEASE
+TAG=$KERNEL-$PKGREL
 case $BOX in
 	s805)   DRV="sdio wifi video audio gpu"; ARCH=arm ;;
 	rk322x) DRV="wifi video gpu"; ARCH=arm ;;

@@ -2,8 +2,10 @@
 # No driver package is installed: that is the user's choice, on the box.
 
 function post_family_config__trashbian_kernel_tag() {
-	source "${USERPATCHES_PATH}/versions.env"
-	declare -g KERNELBRANCH="tag:v${KERNEL}"
+	declare version
+	version="$(sed -n 's/^KERNEL=//p' "${USERPATCHES_PATH}/versions.env")"
+	[[ -n "${version}" ]] || exit_with_error "trashbian: no KERNEL in versions.env"
+	declare -g KERNELBRANCH="tag:v${version}"
 	display_alert "trashbian" "kernel ${KERNELBRANCH}" "info"
 }
 

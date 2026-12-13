@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: "publish the release (tag KERNEL-RELEASE of versions.env)"
+        description: "publish the release (tag KERNEL-PKGREL of versions.env)"
         type: boolean
         default: false
       image_run:
@@ -80,7 +80,7 @@ jobs:
           mkdir -p kernel image
           find build/output -type f -name 'linux-*.deb' -exec cp {} kernel/ \;
           IMG=$(find build/output/images -type f -name '*.img.xz' | head -1)
-          cp "$IMG" image/trashbian_${KERNEL}-${RELEASE}_${{ matrix.box }}.img.xz
+          cp "$IMG" image/trashbian_${KERNEL}-${PKGREL}_${{ matrix.box }}.img.xz
           ls -la kernel image
           dpkg-deb -x $(ls kernel/linux-image-*.deb) k
           [ "$(ls k/lib/modules | cut -d- -f1)" = "$KERNEL" ]
@@ -146,7 +146,7 @@ jobs:
       - name: Publish
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          . ./versions.env; TAG=$KERNEL-$RELEASE
+          . ./versions.env; TAG=$KERNEL-$PKGREL
           sh config/build-deb.sh $PWD/rel
           cd rel; find . -mindepth 2 -type f -exec mv -t . {} +; find . -mindepth 1 -type d -empty -delete
           rm -f linux-libc-dev-*.deb
