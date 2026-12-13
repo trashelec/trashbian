@@ -1,0 +1,61 @@
+diff --git a/compat/vw_v4l2.c b/compat/vw_v4l2.c
+index 21eb487..2290168 100644
+--- a/compat/vw_v4l2.c
++++ b/compat/vw_v4l2.c
+@@ -10,6 +10,10 @@
+  *            direto no buffer CAPTURE (dma-contig).
+  * Uma instancia por vez (o amstream vendor e unico).
+  */
++#include <linux/fs_struct.h>
++#include <linux/pid.h>
++#include <linux/pid_namespace.h>
++#include <linux/sched/task.h>
+ #include <linux/module.h>
+ #include <linux/fs.h>
+ #include <linux/of.h>
+@@ -141,11 +145,45 @@ struct vw_abre_req {
+ 	struct file *f;
+ };
+ 
++/*
++ * On recent kernels (seen on 7.3) kernel threads have an empty root of their
++ * own, so filp_open() finds nothing from a workqueue: open the file from the
++ * root of PID 1, as the firmware loader does.
++ */
++static struct file *vw_abre_pid1(const char *nome, int flags)
++{
++	struct file *f = ERR_PTR(-ENOENT);
++	struct path raiz = { };
++	struct task_struct *t;
++
++	rcu_read_lock();
++	t = pid_task(find_pid_ns(1, &init_pid_ns), PIDTYPE_PID);
++	if (t)
++		get_task_struct(t);
++	rcu_read_unlock();
++	if (!t)
++		return f;
++	task_lock(t);
++	if (t->fs)
++		get_fs_root(t->fs, &raiz);
++	task_unlock(t);
++	put_task_struct(t);
++	if (raiz.mnt) {
++		while (*nome == '/')
++			nome++;
++		f = file_open_root(&raiz, nome, flags, 0);
++		path_put(&raiz);
++	}
++	return f;
++}
++
+ static void vw_abre_fn(struct work_struct *w)
+ {
+ 	struct vw_abre_req *r = container_of(w, struct vw_abre_req, w);
+ 
+ 	r->f = filp_open(r->nome, r->flags, 0);
++	if (PTR_ERR_OR_ZERO(r->f) == -ENOENT)
++		r->f = vw_abre_pid1(r->nome, r->flags);
+ }
+ 
+ static struct file *vw_abre(const char *nome, int flags)
