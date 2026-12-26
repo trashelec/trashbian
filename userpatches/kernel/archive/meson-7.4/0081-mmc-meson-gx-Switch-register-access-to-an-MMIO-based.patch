@@ -15,16 +15,13 @@ areas as regmap provides various helpers (e.g. regmap_update_bits
 and regmap_bulk_{read,write}) that we can use.
 
 Signed-off-by: Martin Blumenstingl <martin.blumenstingl@googlemail.com>
+[rebased on linux-7.4]
 ---
- drivers/mmc/host/Kconfig        |   1 +
- drivers/mmc/host/meson-gx-mmc.c | 187 ++++------
- 2 files changed, 84 insertions(+), 104 deletions(-)
-
 diff --git a/drivers/mmc/host/Kconfig b/drivers/mmc/host/Kconfig
-index 111111111111..222222222222 100644
+index 79bfc42..fbdc38d 100644
 --- a/drivers/mmc/host/Kconfig
 +++ b/drivers/mmc/host/Kconfig
-@@ -478,6 +478,7 @@ config MMC_MESON_GX
+@@ -492,6 +492,7 @@ config MMC_MESON_GX
  	tristate "Amlogic S905/GX*/AXG SD/MMC Host Controller support"
  	depends on ARCH_MESON|| COMPILE_TEST
  	depends on COMMON_CLK
@@ -33,7 +30,7 @@ index 111111111111..222222222222 100644
  	  This selects support for the Amlogic SD/MMC Host Controller
  	  found on the S905/GX*/AXG family of SoCs.  This controller is
 diff --git a/drivers/mmc/host/meson-gx-mmc.c b/drivers/mmc/host/meson-gx-mmc.c
-index 111111111111..222222222222 100644
+index d2b9b5d..8d1886a 100644
 --- a/drivers/mmc/host/meson-gx-mmc.c
 +++ b/drivers/mmc/host/meson-gx-mmc.c
 @@ -22,6 +22,7 @@
@@ -44,7 +41,7 @@ index 111111111111..222222222222 100644
  #include <linux/regulator/consumer.h>
  #include <linux/reset.h>
  #include <linux/interrupt.h>
-@@ -154,7 +155,8 @@ struct meson_host {
+@@ -156,7 +157,8 @@ struct meson_host {
  	struct	mmc_host	*mmc;
  	struct	mmc_command	*cmd;
  
@@ -54,7 +51,7 @@ index 111111111111..222222222222 100644
  	struct clk *mux_clk;
  	struct clk *mmc_clk;
  	unsigned long req_rate;
-@@ -167,7 +169,6 @@ struct meson_host {
+@@ -169,7 +171,6 @@ struct meson_host {
  
  	unsigned int bounce_buf_size;
  	void *bounce_buf;
@@ -62,7 +59,7 @@ index 111111111111..222222222222 100644
  	dma_addr_t bounce_dma_addr;
  	struct sd_emmc_desc *descs;
  	dma_addr_t descs_dma_addr;
-@@ -322,8 +323,6 @@ static void meson_mmc_post_req(struct mmc_host *mmc, struct mmc_request *mrq,
+@@ -338,8 +339,6 @@ static void meson_mmc_post_req(struct mmc_host *mmc, struct mmc_request *mrq,
   */
  static void meson_mmc_clk_gate(struct meson_host *host)
  {
@@ -71,7 +68,7 @@ index 111111111111..222222222222 100644
  	if (host->pins_clk_gate) {
  		pinctrl_select_state(host->pinctrl, host->pins_clk_gate);
  	} else {
-@@ -331,23 +330,17 @@ static void meson_mmc_clk_gate(struct meson_host *host)
+@@ -347,23 +346,17 @@ static void meson_mmc_clk_gate(struct meson_host *host)
  		 * If the pinmux is not provided - default to the classic and
  		 * unsafe method
  		 */
@@ -97,7 +94,7 @@ index 111111111111..222222222222 100644
  }
  
  static int meson_mmc_clk_set(struct meson_host *host, unsigned long rate,
-@@ -355,7 +348,6 @@ static int meson_mmc_clk_set(struct meson_host *host, unsigned long rate,
+@@ -371,7 +364,6 @@ static int meson_mmc_clk_set(struct meson_host *host, unsigned long rate,
  {
  	struct mmc_host *mmc = host->mmc;
  	int ret;
@@ -105,7 +102,7 @@ index 111111111111..222222222222 100644
  
  	/* Same request - bail-out */
  	if (host->ddr == ddr && host->req_rate == rate)
-@@ -371,18 +363,15 @@ static int meson_mmc_clk_set(struct meson_host *host, unsigned long rate,
+@@ -387,18 +379,15 @@ static int meson_mmc_clk_set(struct meson_host *host, unsigned long rate,
  		return 0;
  
  	/* Stop the clock during rate change to avoid glitches */
@@ -127,16 +124,16 @@ index 111111111111..222222222222 100644
  	host->ddr = ddr;
  
  	ret = clk_set_rate(host->mmc_clk, rate);
-@@ -416,7 +405,7 @@ static int meson_mmc_clk_set(struct meson_host *host, unsigned long rate,
+@@ -432,7 +421,7 @@ static int meson_mmc_clk_set(struct meson_host *host, unsigned long rate,
   * generating the MMC clock.  Use the clock framework to create and
   * manage these clocks.
   */
 -static int meson_mmc_clk_init(struct meson_host *host)
 +static int meson_mmc_clk_init(struct meson_host *host, void __iomem *regs)
  {
- 	struct clk_init_data init;
+ 	struct clk_init_data init = {};
  	struct clk_mux *mux;
-@@ -435,7 +424,7 @@ static int meson_mmc_clk_init(struct meson_host *host)
+@@ -451,7 +440,7 @@ static int meson_mmc_clk_init(struct meson_host *host)
  	clk_reg |= FIELD_PREP(CLK_RX_PHASE_MASK, CLK_PHASE_0);
  	if (host->mmc->caps & MMC_CAP_SDIO_IRQ)
  		clk_reg |= CLK_IRQ_SDIO_SLEEP(host);
@@ -145,7 +142,7 @@ index 111111111111..222222222222 100644
  
  	/* get the mux parents */
  	for (i = 0; i < MUX_CLK_NUM_PARENTS; i++) {
-@@ -463,7 +452,7 @@ static int meson_mmc_clk_init(struct meson_host *host)
+@@ -479,7 +468,7 @@ static int meson_mmc_clk_init(struct meson_host *host)
  	init.parent_names = mux_parent_names;
  	init.num_parents = MUX_CLK_NUM_PARENTS;
  
@@ -154,7 +151,7 @@ index 111111111111..222222222222 100644
  	mux->shift = __ffs(CLK_SRC_MASK);
  	mux->mask = CLK_SRC_MASK >> mux->shift;
  	mux->hw.init = &init;
-@@ -485,7 +474,7 @@ static int meson_mmc_clk_init(struct meson_host *host)
+@@ -501,7 +490,7 @@ static int meson_mmc_clk_init(struct meson_host *host)
  	init.parent_names = clk_parent;
  	init.num_parents = 1;
  
@@ -163,7 +160,7 @@ index 111111111111..222222222222 100644
  	div->shift = __ffs(CLK_DIV_MASK);
  	div->width = __builtin_popcountl(CLK_DIV_MASK);
  	div->hw.init = &init;
-@@ -506,21 +495,14 @@ static int meson_mmc_clk_init(struct meson_host *host)
+@@ -522,21 +511,14 @@ static int meson_mmc_clk_init(struct meson_host *host)
  
  static void meson_mmc_disable_resampling(struct meson_host *host)
  {
@@ -187,7 +184,7 @@ index 111111111111..222222222222 100644
  }
  
  static int meson_mmc_resampling_tuning(struct mmc_host *mmc, u32 opcode)
-@@ -533,19 +515,20 @@ static int meson_mmc_resampling_tuning(struct mmc_host *mmc, u32 opcode)
+@@ -549,19 +531,20 @@ static int meson_mmc_resampling_tuning(struct mmc_host *mmc, u32 opcode)
  	max_dly = DIV_ROUND_UP(clk_get_rate(host->mux_clk),
  			       clk_get_rate(host->mmc_clk));
  
@@ -216,7 +213,7 @@ index 111111111111..222222222222 100644
  
  		ret = mmc_send_tuning(mmc, opcode, NULL);
  		if (!ret) {
-@@ -636,10 +619,8 @@ static void meson_mmc_set_ios(struct mmc_host *mmc, struct mmc_ios *ios)
+@@ -652,10 +635,8 @@ static void meson_mmc_set_ios(struct mmc_host *mmc, struct mmc_ios *ios)
  		bus_width = CFG_BUS_WIDTH_4;
  	}
  
@@ -229,7 +226,7 @@ index 111111111111..222222222222 100644
  
  	meson_mmc_check_resampling(host, ios);
  	err = meson_mmc_prepare_ios_clock(host, ios);
-@@ -665,7 +646,7 @@ static void meson_mmc_set_blksz(struct mmc_host *mmc, unsigned int blksz)
+@@ -681,7 +662,7 @@ static void meson_mmc_set_blksz(struct mmc_host *mmc, unsigned int blksz)
  	struct meson_host *host = mmc_priv(mmc);
  	u32 cfg, blksz_old;
  
@@ -238,7 +235,7 @@ index 111111111111..222222222222 100644
  	blksz_old = FIELD_GET(CFG_BLK_LEN_MASK, cfg);
  
  	if (!is_power_of_2(blksz))
-@@ -680,9 +661,8 @@ static void meson_mmc_set_blksz(struct mmc_host *mmc, unsigned int blksz)
+@@ -696,9 +677,8 @@ static void meson_mmc_set_blksz(struct mmc_host *mmc, unsigned int blksz)
  	dev_dbg(host->dev, "%s: update blk_len %d -> %d\n", __func__,
  		blksz_old, blksz);
  
@@ -250,7 +247,7 @@ index 111111111111..222222222222 100644
  }
  
  static void meson_mmc_set_response_bits(struct mmc_command *cmd, u32 *cmd_cfg)
-@@ -708,7 +688,6 @@ static void meson_mmc_desc_chain_transfer(struct mmc_host *mmc, u32 cmd_cfg)
+@@ -724,7 +704,6 @@ static void meson_mmc_desc_chain_transfer(struct mmc_host *mmc, u32 cmd_cfg)
  	struct sd_emmc_desc *desc = host->descs;
  	struct mmc_data *data = host->cmd->data;
  	struct scatterlist *sg;
@@ -258,7 +255,7 @@ index 111111111111..222222222222 100644
  	int i;
  
  	if (data->flags & MMC_DATA_WRITE)
-@@ -736,8 +715,8 @@ static void meson_mmc_desc_chain_transfer(struct mmc_host *mmc, u32 cmd_cfg)
+@@ -752,8 +731,8 @@ static void meson_mmc_desc_chain_transfer(struct mmc_host *mmc, u32 cmd_cfg)
  	desc[data->sg_count - 1].cmd_cfg |= CMD_CFG_END_OF_CHAIN;
  
  	dma_wmb(); /* ensure descriptor is written before kicked */
@@ -269,7 +266,7 @@ index 111111111111..222222222222 100644
  }
  
  /* local sg copy for dram_access_quirk */
-@@ -758,28 +737,19 @@ static void meson_mmc_copy_buffer(struct meson_host *host, struct mmc_data *data
+@@ -774,28 +753,19 @@ static void meson_mmc_copy_buffer(struct meson_host *host, struct mmc_data *data
  	sg_miter_start(&miter, sgl, nents, sg_flags);
  
  	while ((offset < buflen) && sg_miter_next(&miter)) {
@@ -308,7 +305,7 @@ index 111111111111..222222222222 100644
  
  		offset += len;
  	}
-@@ -845,11 +815,11 @@ static void meson_mmc_start_cmd(struct mmc_host *mmc, struct mmc_command *cmd)
+@@ -861,11 +831,11 @@ static void meson_mmc_start_cmd(struct mmc_host *mmc, struct mmc_command *cmd)
  
  	/* Last descriptor */
  	cmd_cfg |= CMD_CFG_END_OF_CHAIN;
@@ -324,7 +321,7 @@ index 111111111111..222222222222 100644
  }
  
  static int meson_mmc_validate_dram_access(struct mmc_host *mmc, struct mmc_data *data)
-@@ -899,7 +869,7 @@ static void meson_mmc_request(struct mmc_host *mmc, struct mmc_request *mrq)
+@@ -915,7 +885,7 @@ static void meson_mmc_request(struct mmc_host *mmc, struct mmc_request *mrq)
  		meson_mmc_pre_req(mmc, mrq);
  
  	/* Stop execution */
@@ -333,7 +330,7 @@ index 111111111111..222222222222 100644
  
  	meson_mmc_start_cmd(mmc, mrq->sbc ?: mrq->cmd);
  }
-@@ -909,12 +879,12 @@ static void meson_mmc_read_resp(struct mmc_host *mmc, struct mmc_command *cmd)
+@@ -925,12 +895,12 @@ static void meson_mmc_read_resp(struct mmc_host *mmc, struct mmc_command *cmd)
  	struct meson_host *host = mmc_priv(mmc);
  
  	if (cmd->flags & MMC_RSP_136) {
@@ -351,7 +348,7 @@ index 111111111111..222222222222 100644
  	}
  }
  
-@@ -925,7 +895,7 @@ static void __meson_mmc_enable_sdio_irq(struct mmc_host *mmc, int enable)
+@@ -941,7 +911,7 @@ static void __meson_mmc_enable_sdio_irq(struct mmc_host *mmc, int enable)
  
  	if (enable)
  		reg_irqen |= IRQ_SDIO;
@@ -360,7 +357,7 @@ index 111111111111..222222222222 100644
  }
  
  static irqreturn_t meson_mmc_irq(int irq, void *dev_id)
-@@ -937,7 +907,8 @@ static irqreturn_t meson_mmc_irq(int irq, void *dev_id)
+@@ -953,7 +923,8 @@ static irqreturn_t meson_mmc_irq(int irq, void *dev_id)
  
  	if (host->mmc->caps & MMC_CAP_SDIO_IRQ)
  		irq_mask |= IRQ_SDIO;
@@ -370,7 +367,7 @@ index 111111111111..222222222222 100644
  	status = raw_status & irq_mask;
  
  	if (!status) {
-@@ -948,7 +919,7 @@ static irqreturn_t meson_mmc_irq(int irq, void *dev_id)
+@@ -964,7 +935,7 @@ static irqreturn_t meson_mmc_irq(int irq, void *dev_id)
  	}
  
  	/* ack all raised interrupts */
@@ -379,7 +376,7 @@ index 111111111111..222222222222 100644
  
  	cmd = host->cmd;
  
-@@ -992,13 +963,9 @@ static irqreturn_t meson_mmc_irq(int irq, void *dev_id)
+@@ -1008,13 +979,9 @@ static irqreturn_t meson_mmc_irq(int irq, void *dev_id)
  	}
  
  out:
@@ -395,7 +392,7 @@ index 111111111111..222222222222 100644
  
  	return ret;
  }
-@@ -1015,9 +982,9 @@ static int meson_mmc_wait_desc_stop(struct meson_host *host)
+@@ -1031,9 +998,9 @@ static int meson_mmc_wait_desc_stop(struct meson_host *host)
  	 * IRQs after we have called mmc_request_done() which is bad.
  	 */
  
@@ -408,7 +405,7 @@ index 111111111111..222222222222 100644
  }
  
  static irqreturn_t meson_mmc_irq_thread(int irq, void *dev_id)
-@@ -1069,7 +1036,7 @@ static void meson_mmc_cfg_init(struct meson_host *host)
+@@ -1085,7 +1052,7 @@ static void meson_mmc_cfg_init(struct meson_host *host)
  	/* abort chain on R/W errors */
  	cfg |= CFG_ERR_ABORT;
  
@@ -417,16 +414,16 @@ index 111111111111..222222222222 100644
  }
  
  static int meson_mmc_card_busy(struct mmc_host *mmc)
-@@ -1077,7 +1044,7 @@ static int meson_mmc_card_busy(struct mmc_host *mmc)
+@@ -1093,7 +1060,7 @@ static int meson_mmc_card_busy(struct mmc_host *mmc)
  	struct meson_host *host = mmc_priv(mmc);
  	u32 regval;
  
 -	regval = readl(host->regs + SD_EMMC_STATUS);
 +	regmap_read(host->regmap, SD_EMMC_STATUS, &regval);
  
- 	/* We are only interrested in lines 0 to 3, so mask the other ones */
- 	return !(FIELD_GET(STATUS_DATI, regval) & 0xf);
-@@ -1135,12 +1102,20 @@ static const struct mmc_host_ops meson_mmc_ops = {
+ 	/* The card signals busy on DAT0 alone. */
+ 	return !(FIELD_GET(STATUS_DATI, regval) & BIT(0));
+@@ -1151,12 +1118,20 @@ static const struct mmc_host_ops meson_mmc_ops = {
  	.ack_sdio_irq	= meson_mmc_ack_sdio_irq,
  };
  
@@ -444,10 +441,10 @@ index 111111111111..222222222222 100644
  	struct mmc_host *mmc;
  	struct clk *core_clk;
 +	void __iomem *regs;
- 	int cd_irq, ret;
+ 	int cd_irq = -ENXIO;
+ 	int ret;
  
- 	mmc = devm_mmc_alloc_host(&pdev->dev, sizeof(struct meson_host));
-@@ -1177,9 +1152,9 @@ static int meson_mmc_probe(struct platform_device *pdev)
+@@ -1197,9 +1172,9 @@ static int meson_mmc_probe(struct platform_device *pdev)
  	if (ret)
  		return dev_err_probe(&pdev->dev, ret, "device reset failed\n");
  
@@ -460,9 +457,9 @@ index 111111111111..222222222222 100644
  
  	host->irq = platform_get_irq(pdev, 0);
  	if (host->irq < 0)
-@@ -1204,7 +1179,12 @@ static int meson_mmc_probe(struct platform_device *pdev)
- 	if (IS_ERR(core_clk))
- 		return PTR_ERR(core_clk);
+@@ -1237,7 +1212,12 @@ static int meson_mmc_probe(struct platform_device *pdev)
+ 					     "missing pipeline clock\n");
+ 	}
  
 -	ret = meson_mmc_clk_init(host);
 +	host->regmap = devm_regmap_init_mmio(&pdev->dev, regs,
@@ -474,7 +471,7 @@ index 111111111111..222222222222 100644
  	if (ret)
  		return ret;
  
-@@ -1212,12 +1192,12 @@ static int meson_mmc_probe(struct platform_device *pdev)
+@@ -1245,12 +1225,12 @@ static int meson_mmc_probe(struct platform_device *pdev)
  	meson_mmc_cfg_init(host);
  
  	/* Stop execution */
@@ -491,7 +488,7 @@ index 111111111111..222222222222 100644
  
  	ret = request_threaded_irq(host->irq, meson_mmc_irq,
  				   meson_mmc_irq_thread, IRQF_ONESHOT,
-@@ -1256,7 +1236,6 @@ static int meson_mmc_probe(struct platform_device *pdev)
+@@ -1289,7 +1269,6 @@ static int meson_mmc_probe(struct platform_device *pdev)
  		 * instead of the DDR memory
  		 */
  		host->bounce_buf_size = SD_EMMC_SRAM_DATA_BUF_LEN;
@@ -499,7 +496,7 @@ index 111111111111..222222222222 100644
  		host->bounce_dma_addr = res->start + SD_EMMC_SRAM_DATA_BUF_OFF;
  	} else {
  		/* data bounce buffer */
-@@ -1300,7 +1279,7 @@ static void meson_mmc_remove(struct platform_device *pdev)
+@@ -1333,7 +1312,7 @@ static void meson_mmc_remove(struct platform_device *pdev)
  	mmc_remove_host(host->mmc);
  
  	/* disable interrupts */
@@ -508,6 +505,3 @@ index 111111111111..222222222222 100644
  	free_irq(host->irq, host);
  
  	clk_disable_unprepare(host->mmc_clk);
--- 
-Armbian
-

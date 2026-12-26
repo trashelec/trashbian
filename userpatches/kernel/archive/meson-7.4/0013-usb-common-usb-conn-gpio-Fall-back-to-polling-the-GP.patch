@@ -8,12 +8,10 @@ cannot generate an interrupt. Fall back to polling the GPIO(s) in that
 case.
 
 Signed-off-by: Martin Blumenstingl <martin.blumenstingl@googlemail.com>
+[rebased on linux-7.4]
 ---
- drivers/usb/common/usb-conn-gpio.c | 76 ++++++----
- 1 file changed, 48 insertions(+), 28 deletions(-)
-
 diff --git a/drivers/usb/common/usb-conn-gpio.c b/drivers/usb/common/usb-conn-gpio.c
-index 111111111111..222222222222 100644
+index 6850d45..d366b3e 100644
 --- a/drivers/usb/common/usb-conn-gpio.c
 +++ b/drivers/usb/common/usb-conn-gpio.c
 @@ -27,6 +27,7 @@ static DEFINE_IDA(usb_conn_ida);
@@ -75,20 +73,12 @@ index 111111111111..222222222222 100644
  }
  
  static irqreturn_t usb_conn_isr(int irq, void *dev_id)
-@@ -243,34 +261,34 @@ static int usb_conn_probe(struct platform_device *pdev)
+@@ -243,31 +261,31 @@ static int usb_conn_probe(struct platform_device *pdev)
  	if (info->id_gpiod) {
  		info->id_irq = gpiod_to_irq(info->id_gpiod);
  		if (info->id_irq < 0) {
 -			dev_err(dev, "failed to get ID IRQ\n");
 -			ret = info->id_irq;
--			goto put_role_sw;
--		}
--
--		ret = devm_request_threaded_irq(dev, info->id_irq, NULL,
--						usb_conn_isr, USB_CONN_IRQF,
--						pdev->name, info);
--		if (ret < 0) {
--			dev_err(dev, "failed to request ID IRQ\n");
 -			goto put_role_sw;
 +			dev_info(dev,
 +				 "failed to get ID IRQ - falling back to polling\n");
@@ -97,11 +87,15 @@ index 111111111111..222222222222 100644
 +							NULL, usb_conn_isr,
 +							USB_CONN_IRQF,
 +							pdev->name, info);
-+			if (ret < 0) {
-+				dev_err(dev, "failed to request ID IRQ\n");
++			if (ret < 0)
 +				goto put_role_sw;
-+			}
  		}
+-
+-		ret = devm_request_threaded_irq(dev, info->id_irq, NULL,
+-						usb_conn_isr, USB_CONN_IRQF,
+-						pdev->name, info);
+-		if (ret < 0)
+-			goto put_role_sw;
  	}
  
  	if (info->vbus_gpiod) {
@@ -110,14 +104,6 @@ index 111111111111..222222222222 100644
 -			dev_err(dev, "failed to get VBUS IRQ\n");
 -			ret = info->vbus_irq;
 -			goto put_role_sw;
--		}
--
--		ret = devm_request_threaded_irq(dev, info->vbus_irq, NULL,
--						usb_conn_isr, USB_CONN_IRQF,
--						pdev->name, info);
--		if (ret < 0) {
--			dev_err(dev, "failed to request VBUS IRQ\n");
--			goto put_role_sw;
 +			dev_info(dev,
 +				 "failed to get VBUS IRQ - falling back to polling\n");
 +		} else {
@@ -125,14 +111,19 @@ index 111111111111..222222222222 100644
 +							NULL, usb_conn_isr,
 +							USB_CONN_IRQF,
 +							pdev->name, info);
-+			if (ret < 0) {
-+				dev_err(dev, "failed to request VBUS IRQ\n");
++			if (ret < 0)
 +				goto put_role_sw;
-+			}
  		}
+-
+-		ret = devm_request_threaded_irq(dev, info->vbus_irq, NULL,
+-						usb_conn_isr, USB_CONN_IRQF,
+-						pdev->name, info);
+-		if (ret < 0)
+-			goto put_role_sw;
  	}
  
-@@ -320,6 +338,8 @@ static int __maybe_unused usb_conn_suspend(struct device *dev)
+ 	platform_set_drvdata(pdev, info);
+@@ -316,6 +334,8 @@ static int __maybe_unused usb_conn_suspend(struct device *dev)
  	if (info->vbus_gpiod)
  		disable_irq(info->vbus_irq);
  
@@ -141,6 +132,3 @@ index 111111111111..222222222222 100644
  	pinctrl_pm_select_sleep_state(dev);
  
  	return 0;
--- 
-Armbian
-
