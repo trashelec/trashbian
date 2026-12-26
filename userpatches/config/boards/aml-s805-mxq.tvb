@@ -20,8 +20,8 @@ BOOTFS_TYPE="fat"
 # the meson8b patch set in userpatches/kernel/archive/meson-<version>.
 function post_family_config__mxq_edge_kernel() {
 	[[ "${BRANCH}" == "edge" ]] || return 0
-	declare -g KERNEL_MAJOR_MINOR="7.3"
-	declare -g KERNELBRANCH="tag:v7.3.8"
+	declare -g KERNEL_MAJOR_MINOR="7.4"
+	declare -g KERNELBRANCH="tag:v7.4" # the trashbian extension sets the exact tag
 	display_alert "MXQ edge" "linux ${KERNEL_MAJOR_MINOR} (${KERNELBRANCH}), patches archive/meson-${KERNEL_MAJOR_MINOR}" "info"
 }
 

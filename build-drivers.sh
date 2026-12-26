@@ -75,7 +75,7 @@ rk322x)
 	ovl video rkmpp-wrapper/dts/rk3229-mpp.dts rk3229-mpp ;;
 s905w)
 	# the CMA glue needs mm/cma.h, which the headers package does not carry
-	mkdir -p "$K/mm"; curl -fsSL -o "$K/mm/cma.h" "https://raw.githubusercontent.com/gregkh/linux/v$KERNEL/mm/cma.h"
+	mkdir -p "$K/mm"; curl -fsSL -o "$K/mm/cma.h" "https://raw.githubusercontent.com/gregkh/linux/$KERNEL_TAG/mm/cma.h"
 	# without UCODE= the microcode is not embedded
 	src amvdec-wrapper "$amvdec_wrapper"; make -C amvdec-wrapper KDIR="$K" $KM
 	for k in $(find amvdec-wrapper/build/infra amvdec-wrapper/build/media -name '*.ko'); do ko video "$k"; done

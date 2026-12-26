@@ -3,9 +3,9 @@
 
 function post_family_config__trashbian_kernel_tag() {
 	declare version
-	version="$(sed -n 's/^KERNEL=//p' "${USERPATCHES_PATH}/versions.env")"
-	[[ -n "${version}" ]] || exit_with_error "trashbian: no KERNEL in versions.env"
-	declare -g KERNELBRANCH="tag:v${version}"
+	version="$(. "${USERPATCHES_PATH}/versions.env" && echo "${KERNEL_TAG}")"
+	[[ -n "${version}" ]] || exit_with_error "trashbian: no KERNEL_TAG in versions.env"
+	declare -g KERNELBRANCH="tag:${version}"
 	display_alert "trashbian" "kernel ${KERNELBRANCH}" "info"
 }
 
