@@ -1,0 +1,20 @@
+diff --git a/compat/compat.h b/compat/compat.h
+index 606c2b3..6da69c4 100644
+--- a/compat/compat.h
++++ b/compat/compat.h
+@@ -52,6 +52,15 @@ struct mmc_request;
+ int vw_mmc_add_host(struct mmc_host *host);
+ void vw_mmc_remove_host(struct mmc_host *host);
+ void vw_mmc_request_done(struct mmc_host *host, struct mmc_request *mrq);
++/*
++ * 7.4 keeps only the managed allocation: the core frees the host after
++ * remove() or a failed probe(), so the vendor's mmc_free_host() must not.
++ */
++#include <linux/version.h>
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 4, 0)
++#define mmc_alloc_host(extra, dev)	devm_mmc_alloc_host((dev), (extra))
++#define mmc_free_host(h)	do { (void)(h); } while (0)
++#endif
+ #define mmc_add_host(h)		vw_mmc_add_host(h)
+ #define mmc_remove_host(h)	vw_mmc_remove_host(h)
+ #define mmc_request_done(h, m)	vw_mmc_request_done(h, m)
